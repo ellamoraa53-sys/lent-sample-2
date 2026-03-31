@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2026 Greek Orthodox Liturgical Calendar - Your Parish</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; background: #f5f5f5; }
+        h1 { color: #8B0000; text-align: center; }
+        #calendar { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+        .month { background: white; border-radius: 8px; padding: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .month h2 { margin: 0 0 10px; color: #8B0000; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 8px; text-align: center; border: 1px solid #ddd; }
+        th { background: #8B0000; color: white; }
+        .day { cursor: pointer; transition: background 0.3s; }
+        .day:hover { background: #ffe6e6; }
+        .today { background: #ffeb3b !important; font-weight: bold; }
+        #details { margin-top: 20px; padding: 20px; background: white; border-radius: 8px; display: none; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        #details h3 { color: #8B0000; }
+        .fasting { color: #D2691E; font-weight: bold; }
+        .feast { color: #8B0000; font-weight: bold; }
+        .liturgy-link { color: blue; text-decoration: none; }
+        .liturgy-link:hover { text-decoration: underline; }
+        @media (max-width: 600px) { #calendar { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+    <h1>2026 Greek Orthodox Liturgical Calendar</h1>
+    <p style="text-align: center;">Click any day for readings, fasting, feasts, and liturgy. Pascha: April 12 [web:2].</p>
+    
+    <div id="calendar"></div>
+    <div id="details">
+        <h3 id="details-date"></h3>
+        <div id="feasts"></div>
+        <div id="readings"></div>
+        <div id="fasting"></div>
+        <div id="liturgy"><a id="liturgy-link" class="liturgy-link" href="#" target="_blank">Divine Liturgy Text</a></div>
+    </div>
+
+    <script>
+        const PARISH_NAME = 'Your Parish Name, Nairobi';  // Customize here
+        const YEAR = 2026;
+        const BASE_URL = `https://orthocal.info/api/${YEAR}`;
+        const LITURGY_BASE = 'https://www.acrod.org/prayercorner/liturgicaltexts/';  // Standard texts [web:4]
+
+        const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+        const today = new Date().toISOString().split('T')[0];
+
+        async function fetchDay(dateStr) {
+            const calUrl = `${BASE_URL}/${dateStr}/newcal`;
+            const readUrl = `${BASE_URL}/${dateStr}/readings`;
+            try {
+                const [calRes, readRes] = await Promise.all([fetch(calUrl), fetch(readUrl)]);
+                return { cal: await calRes.json(), read: await readRes.json() };
+            } catch (e) {
+                return { cal: {}, read: {} };
+            }
+        }
+
+        function renderDay(dateStr, day, monthEl) {
+            const dayEl = document.createElement('td');
+            dayEl.className = 'day';
+            dayEl.textContent = day;
+            if (dateStr === today) dayEl.classList.add('today');
+            dayEl.onclick = async () => showDetails(dateStr);
+            monthEl.querySelector('tbody').appendChild(dayEl);
+        }
+
+        function renderMonth(m) {
+            const monthDiv = document.createElement('div');
+            monthDiv.className = 'month';
+            monthDiv.innerHTML = `<h2>${monthNames[m]} ${YEAR}</h2><table><thead><tr><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr></thead><tbody></tbody></table>`;
+            const tbody = monthDiv.querySelector('tbody');
+            
+            const firstDay = new Date(YEAR, m, 1).getDay();
+            const daysInMonth = new Date(YEAR, m + 1, 0).getDate();
+            
+            // Empty cells
+            for (let i = 0; i < (firstDay === 0 ? 6 : firstDay - 1); i++) {
+                const empty = document.createElement('td');
+                tbody.appendChild(empty);
+            }
+            
+            // Days
+            for (let d = 1; d <= daysInMonth; d++) {
+                const dateStr = `${YEAR}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                renderDay(dateStr, d, monthDiv);
+            }
+            
+            document.getElementById('calendar').appendChild(monthDiv);
+        }
+
+        async function showDetails(dateStr) {
+            const data = await fetchDay(dateStr);
+            const cal = data.cal;
+            const read = data.read;
+            
+            document.getElementById('details-date').textContent = new Date(dateStr).toLocaleDateString('en-GB', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+            
+            // Feasts & Saints
+            const feasts = cal.prefestival || cal.feast || cal.saint ? 
+                `<div class="feast">Feasts/Saints: ${Array.isArray(cal.prefestival ? cal.prefestival.title : cal.feast?.title || cal.saint?.title || []) ? (cal.prefestival?.title || cal.feast?.title || cal.saint?.title || []).join(', ') : cal.prefestival?.title || cal.feast?.title || cal.saint?.title || 'None'}</div>` : 
+                '<div>No major feast today.</div>';
+            document.getElementById('feasts').innerHTML = feasts;
+            
+            // Readings
+            const readings = read.lectionary ? 
+                `<div>Readings: ${read.lectionary.map(r => `${r.book} ${r.chapter}:${r.start}-${r.end || r.chapter}`).join('; ')}</div>` : 
+                '<div>Standard daily readings.</div>';
+            document.getElementById('readings').innerHTML = readings;
+            
+            // Fasting (strict/no-fish/wine-oil based on common rules; API has strict_free etc.)
+            const fastingTitles = ['strict', 'no_fish', 'wine_oil'];
+            const fasting = fastingTitles.some(key => cal[key]) ? 
+                `<div class="fasting">Fasting: ${Object.entries(cal).filter(([k]) => fastingTitles.includes(k)).map(([k]) => k.replace('_', ' ').toUpperCase()).join(', ')}</div>` : 
+                '<div>No fasting today.</div>';
+            document.getElementById('fasting').innerHTML = fasting;
+            
+            // Liturgy link (daily vespers/matins/liturgy)
+            document.getElementById('liturgy-link').textContent = 'Divine Liturgy / Daily Office';
+            document.getElementById('liturgy-link').href = LITURGY_BASE;
+            
+            document.getElementById('details').style.display = 'block';
+            document.getElementById('details').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        // Init
+        for (let m = 0; m < 12; m++) {
+            renderMonth(m);
+        }
+    </script>
+</body>
+</html>
